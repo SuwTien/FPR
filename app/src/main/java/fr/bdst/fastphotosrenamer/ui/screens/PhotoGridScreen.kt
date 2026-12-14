@@ -222,8 +222,9 @@ fun PhotoItem(
                             .data(photo.uri)
                             .crossfade(true)
                             .size(300)
-                            .memoryCacheKey(photo.uri.toString())
-                            .diskCacheKey(photo.uri.toString())
+                            // La date du fichier dans la clé : une photo remplacée sous le même nom se rafraîchit
+                            .memoryCacheKey("${photo.uri}#${photo.file.lastModified()}")
+                            .diskCacheKey("${photo.uri}#${photo.file.lastModified()}")
                             .build(),
                         contentDescription = photo.name,
                         contentScale = ContentScale.Crop,

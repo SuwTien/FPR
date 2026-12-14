@@ -111,7 +111,7 @@ object PhotoExcelExporter {
         return candidate
     }
 
-    private fun preparePhoto(file: File): XlsxPhotoSheetWriter.Photo {
+    internal fun preparePhoto(file: File): XlsxPhotoSheetWriter.Photo {
         val exif = try { ExifInterface(file.absolutePath) } catch (e: Exception) { null }
         val dateText = exifDate(exif) ?: fallbackDate(file)
 

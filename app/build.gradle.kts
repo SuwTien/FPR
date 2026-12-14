@@ -17,14 +17,14 @@ val signingProperties = Properties().apply {
 
 android {
     namespace = "fr.bdst.fastphotosrenamer"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "fr.bdst.fastphotosrenamer"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 22
-        versionName = "1.1.12"
+        targetSdk = 36
+        versionCode = 24
+        versionName = "1.1.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
