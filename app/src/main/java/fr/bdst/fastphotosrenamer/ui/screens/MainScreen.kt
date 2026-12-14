@@ -73,10 +73,30 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedButton
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import fr.bdst.fastphotosrenamer.model.PhotoModel
+import fr.bdst.fastphotosrenamer.visite.RestoreDialog
+import fr.bdst.fastphotosrenamer.visite.SiteNameDialog
+import fr.bdst.fastphotosrenamer.visite.VisitBanner
+import fr.bdst.fastphotosrenamer.visite.VisitDialogs
+import fr.bdst.fastphotosrenamer.visite.VisitPhotoDialog
+import fr.bdst.fastphotosrenamer.visite.VisitViewModel
+import java.io.File
+
+private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     viewModel: PhotosViewModel,
+    visitViewModel: VisitViewModel,
     onCameraClick: () -> Unit = {}
 ) {
     val photos by viewModel.photos.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -96,6 +116,100 @@ fun MainScreen(
     val fullscreenPhotoIndex by viewModel.fullscreenPhotoIndex.collectAsStateWithLifecycle(initialValue = 0)
     
     val context = LocalContext.current
+
+    // ---------------------------------------------------------------- Visites (modes EDIT / VS)
+    val editMode by visitViewModel.editMode.collectAsStateWithLifecycle()
+    val folderInfo by visitViewModel.folderInfo.collectAsStateWithLifecycle()
+    val visitUi by visitViewModel.ui.collectAsStateWithLifecycle()
+    var visitPhotoId by remember { mutableStateOf<String?>(null) }
+    var siteDialogThenCamera by remember { mutableStateOf<Boolean?>(null) } // null = fermé
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingReplaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var relaunchCamera by remember { mutableStateOf(false) }
+
+    val reloadVisit: () -> Unit = {
+        viewModel.loadPhotos(context)
+        visitViewModel.refresh(viewModel.currentFolder.value)
+    }
+    val openFolder: (String) -> Unit = { path ->
+        viewModel.setCurrentFolder(path)
+        viewModel.loadAvailableFolders(context)
+        visitViewModel.rememberFolder(context, path)
+    }
+
+    // Appareil photo : chaque prise est rangée tout de suite au numéro suivant, puis l'appareil se rouvre
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = pendingCapturePath?.let { File(it) }
+        val replaceId = pendingReplaceId
+        pendingCapturePath = null
+        pendingReplaceId = null
+        if (ok && file != null) {
+            visitViewModel.storeCapture(context, viewModel.currentFolder.value, file, replaceId) {
+                reloadVisit()
+                if (replaceId == null) relaunchCamera = true
+            }
+        }
+    }
+
+    fun launchCaptureNow() {
+        val file = visitViewModel.newCaptureFile(context)
+        pendingCapturePath = file.absolutePath
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        try {
+            takePictureLauncher.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "Aucune application d'appareil photo trouvée", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCaptureNow()
+        else Toast.makeText(context, "L'appareil photo n'est pas autorisé", Toast.LENGTH_SHORT).show()
+    }
+
+    fun launchCapture(replaceId: String?) {
+        pendingReplaceId = replaceId
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCaptureNow()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(relaunchCamera) {
+        if (relaunchCamera) {
+            relaunchCamera = false
+            launchCapture(null)
+        }
+    }
+
+    val galleryReplaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = pendingReplaceId
+        pendingReplaceId = null
+        if (uri != null && id != null) {
+            visitViewModel.replaceFromUri(context, viewModel.currentFolder.value, id, uri, reloadVisit)
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) visitViewModel.importReport(context, uri, openFolder)
+    }
+
+    /** Bouton photo : dans un dossier de site, prise numérotée ; sinon, on crée d'abord le site. */
+    val onPhotoButton: () -> Unit = {
+        if (visitViewModel.isSiteFolder(viewModel.currentFolder.value)) launchCapture(null)
+        else siteDialogThenCamera = true
+    }
+
+    /** Toucher une photo : renommage en EDIT ; en VS, seulement remplacer ou supprimer. */
+    val onPhotoTap: (PhotoModel) -> Unit = { photo ->
+        when {
+            editMode -> viewModel.selectPhoto(photo)
+            visitViewModel.isSiteFolder(viewModel.currentFolder.value) -> visitPhotoId = photo.file.nameWithoutExtension
+            else -> Toast.makeText(context, "Mode VS : renommage désactivé (case « Mode édition » du menu)", Toast.LENGTH_SHORT).show()
+        }
+    }
     
     var showImages by remember { mutableStateOf(true) }
     var showFolderPicker by remember { mutableStateOf(false) }
@@ -110,14 +224,23 @@ fun MainScreen(
     
     // Effet pour charger les photos une seule fois au démarrage
     LaunchedEffect(Unit) {
+        visitViewModel.loadSettings(context)
         viewModel.loadAvailableFolders(context)
-        viewModel.loadPhotosFromFolder(context, viewModel.currentFolder.value)
+        // Rouvrir le dernier dossier de site utilisé
+        val last = visitViewModel.lastSiteFolder(context)
+        if (last != null && viewModel.currentFolder.value != last) {
+            viewModel.setCurrentFolder(last)
+        } else {
+            viewModel.loadPhotosFromFolder(context, viewModel.currentFolder.value)
+        }
     }
     
     // Effet pour recharger les photos quand le dossier change
     LaunchedEffect(currentFolder) {
         // Recharger les photos du nouveau dossier
         viewModel.loadPhotosFromFolder(context, currentFolder)
+        visitViewModel.refresh(currentFolder)
+        visitViewModel.rememberFolder(context, currentFolder)
         
         // Sécurité supplémentaire : si une photo était sélectionnée, vérifier si elle est toujours valide
         // dans le nouveau répertoire, sinon effacer la sélection
@@ -152,6 +275,11 @@ fun MainScreen(
                 viewModel.clearSelectedPhoto()
             },
             onRename = { photo, ctx ->
+                if (!editMode) {
+                    // Mode VS : pas de renommage, seulement remplacer ou supprimer
+                    onPhotoTap(photo)
+                    return@PhotoFullscreenScreen
+                }
                 // Sauvegarder l'état du mode plein écran et l'index actuel
                 val currentIndex = viewModel.fullscreenPhotoIndex.value
                 // Indiquer qu'on vient du mode plein écran pour pouvoir y revenir
@@ -160,7 +288,7 @@ fun MainScreen(
                 viewModel.setFullscreenMode(false)
                 viewModel.selectPhoto(photo)
             },
-            onLaunchCamera = onCameraClick,
+            onLaunchCamera = onPhotoButton,
             viewModel = viewModel
         )
     }
@@ -263,7 +391,17 @@ fun MainScreen(
                             onShowFunctionalityDialog = { showFunctionalityDialog = true },
                             onShowLicenseDialog = { showLicenseDialog = true },
                             onShowCreditsDialog = { showCreditsDialog = true },
-                            onExportClick = { viewModel.exportToExcel(context) }
+                            onExportClick = { viewModel.exportToExcel(context) },
+                            onNewVisitClick = { siteDialogThenCamera = false },
+                            onImportClick = {
+                                try {
+                                    importLauncher.launch(arrayOf(XLSX_MIME, "application/octet-stream"))
+                                } catch (e: ActivityNotFoundException) {
+                                    Toast.makeText(context, "Aucun sélecteur de fichiers disponible", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            editMode = editMode,
+                            onEditModeChange = { visitViewModel.setEditMode(context, it) }
                         )
                     }
                 )
@@ -277,7 +415,7 @@ fun MainScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             FloatingActionButton(
-                                onClick = onCameraClick,
+                                onClick = onPhotoButton,
                                 containerColor = MaterialTheme.colorScheme.primary
                             ) {
                                 Icon(
@@ -290,9 +428,15 @@ fun MainScreen(
                 )
             }
         ) { paddingValues ->
+          Column(modifier = Modifier.padding(paddingValues)) {
+            VisitBanner(
+                editMode = editMode,
+                info = folderInfo,
+                onRestoreClick = { showRestoreDialog = true }
+            )
             PhotoGridScreen(
                 photos = photos,
-                onPhotoClick = { viewModel.selectPhoto(it) },
+                onPhotoClick = onPhotoTap,
                 onPhotoZoom = { photo ->
                     // Activer le mode plein écran avec l'index de la photo
                     val index = viewModel.getPhotoIndex(photo)
@@ -306,8 +450,9 @@ fun MainScreen(
                 isLoadingMore = isLoadingMore,
                 hasMorePhotos = hasMorePhotos,
                 onLoadMore = { viewModel.loadMorePhotos(context) },
-                modifier = Modifier.padding(paddingValues)
+                modifier = Modifier.weight(1f)
             )
+          }
         }
     }
     
@@ -321,8 +466,12 @@ fun MainScreen(
                 showFolderPicker = false
             },
             onMovePhotos = { sourceFolder, destFolder ->
-                // Appelle la fonction renommée
-                viewModel.movePhotosFromCamera(context, sourceFolder, destFolder)  
+                if (visitViewModel.isSiteFolder(destFolder)) {
+                    // Vers un dossier de site : photos numérotées à la suite (EDIT comme VS)
+                    visitViewModel.moveNumbered(context, sourceFolder, destFolder, reloadVisit)
+                } else {
+                    viewModel.movePhotosFromCamera(context, sourceFolder, destFolder)
+                }
                 showFolderPicker = false
             },
             onCreateFolder = {
@@ -377,6 +526,61 @@ fun MainScreen(
             onDismiss = { showCreditsDialog = false }
         )
     }
+
+    // ---------------------------------------------------------------- Dialogues des visites
+    visitPhotoId?.let { id ->
+        VisitPhotoDialog(
+            id = id,
+            onReplaceCamera = { visitPhotoId = null; launchCapture(id) },
+            onReplaceGallery = {
+                visitPhotoId = null
+                pendingReplaceId = id
+                galleryReplaceLauncher.launch("image/*")
+            },
+            onDelete = {
+                visitPhotoId = null
+                viewModel.setFullscreenMode(false)
+                visitViewModel.delete(context, viewModel.currentFolder.value, id, reloadVisit)
+            },
+            onDismiss = { visitPhotoId = null }
+        )
+    }
+
+    siteDialogThenCamera?.let { thenCamera ->
+        SiteNameDialog(
+            confirmLabel = if (thenCamera) "Créer et prendre la photo" else "Créer la visite",
+            onConfirm = { name ->
+                siteDialogThenCamera = null
+                val dir = visitViewModel.createSiteFolder(name)
+                if (dir == null) {
+                    Toast.makeText(context, "Impossible de créer ce dossier", Toast.LENGTH_SHORT).show()
+                } else {
+                    openFolder(dir.absolutePath)
+                    if (thenCamera) launchCapture(null)
+                }
+            },
+            onDismiss = { siteDialogThenCamera = null }
+        )
+    }
+
+    if (showRestoreDialog) {
+        RestoreDialog(
+            ids = folderInfo?.restorable ?: emptyList(),
+            onRestore = { id ->
+                showRestoreDialog = false
+                visitViewModel.restore(context, viewModel.currentFolder.value, id, reloadVisit)
+            },
+            onDismiss = { showRestoreDialog = false }
+        )
+    }
+
+    VisitDialogs(
+        state = visitUi,
+        onChooseSheet = { sheet -> visitViewModel.chooseSheet(context, sheet, openFolder) },
+        onOpenExisting = { visitViewModel.openExisting(openFolder) },
+        onImportAgain = { visitViewModel.importAgain(context, openFolder) },
+        onDismiss = { visitViewModel.dismiss() }
+    )
 
     // Avancement et résultat de l'export Excel
     ExportDialogs(

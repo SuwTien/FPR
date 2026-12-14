@@ -102,7 +102,7 @@ class VisitTest {
     @Test
     fun importCreatesVisitFolder() {
         val v = importVisit("1", "2", "4", "5")
-        assertEquals("Visite Rapport visite", v.dir.name)
+        assertEquals("Rapport visite", v.dir.name)
         assertEquals(listOf("1", "2", "4", "5"), v.ids())
         assertEquals(6, v.nextNumber())
         assertEquals(listOf(3), v.gaps())
@@ -175,5 +175,20 @@ class VisitTest {
         val v = VisitFolder.createFromImport(tmp.newFolder("FPR2"), "R.xlsx", result, "")
         assertEquals(listOf("1", "1_doublon2", "SansNumero_L6"), v.ids())
         assertEquals(2, v.nextNumber())
+    }
+
+    @Test
+    fun plainFolderBecomesVisit() {
+        val dir = tmp.newFolder("FPR", "Site neuf")
+        File(dir, "1.jpg").writeBytes(jpeg(1))
+        File(dir, "4.jpg").writeBytes(jpeg(4))
+        val v = VisitFolder.ensure(dir)
+        assertEquals(5, v.nextNumber())
+        assertEquals("5", v.addTag(5))
+        v.delete("1")
+        // La photo supprimée part dans une corbeille cachée, invisible dans la liste
+        assertEquals(listOf("4", "5"), v.ids())
+        assertTrue(File(v.trashDir, ".nomedia").exists())
+        assertEquals(listOf("1"), v.restorable())
     }
 }

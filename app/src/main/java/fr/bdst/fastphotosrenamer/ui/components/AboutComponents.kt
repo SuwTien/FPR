@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +53,11 @@ fun AboutMenuButton(
     onShowFunctionalityDialog: () -> Unit = {},
     onShowLicenseDialog: () -> Unit = {},
     onShowCreditsDialog: () -> Unit = {},
-    onExportClick: () -> Unit = {}
+    onExportClick: () -> Unit = {},
+    onImportClick: () -> Unit = {},
+    onNewVisitClick: () -> Unit = {},
+    editMode: Boolean = true,
+    onEditModeChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     
@@ -69,6 +75,32 @@ fun AboutMenuButton(
             expanded = showAboutMenu,
             onDismissRequest = { onShowAboutMenuChange(false) }
         ) {
+            DropdownMenuItem(
+                text = { Text("Nouvelle visite") },
+                leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                onClick = {
+                    onShowAboutMenuChange(false)
+                    onNewVisitClick()
+                }
+            )
+
+            DropdownMenuItem(
+                text = { Text("Importer une visite (Excel)") },
+                leadingIcon = { Icon(Icons.Default.FileOpen, contentDescription = null) },
+                onClick = {
+                    onShowAboutMenuChange(false)
+                    onImportClick()
+                }
+            )
+
+            DropdownMenuItem(
+                text = { Text("Mode édition") },
+                leadingIcon = {
+                    androidx.compose.material3.Checkbox(checked = editMode, onCheckedChange = null)
+                },
+                onClick = { onEditModeChange(!editMode) }
+            )
+
             DropdownMenuItem(
                 text = { Text("Exporter (Excel)") },
                 leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },

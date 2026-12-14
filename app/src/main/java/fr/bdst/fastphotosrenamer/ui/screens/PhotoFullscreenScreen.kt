@@ -156,6 +156,7 @@ fun PhotoFullscreenScreen(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(photo.uri)
                         .crossfade(true)
+                        .memoryCacheKey("${photo.uri}#${photo.file.lastModified()}")
                         .build(),
                     contentDescription = photo.name,
                     contentScale = ContentScale.Fit,

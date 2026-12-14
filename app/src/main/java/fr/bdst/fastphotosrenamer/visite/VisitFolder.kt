@@ -137,7 +137,9 @@ class VisitFolder(val dir: File) {
     private fun moveToTrash(file: File) {
         trashDir.mkdirs()
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
-        val target = File(trashDir, "${file.nameWithoutExtension}__$stamp.${file.extension}")
+        File(trashDir, ".nomedia").let { if (!it.exists()) it.createNewFile() }
+        // Nom caché (point au début) : jamais affiché par la galerie ni par l'app
+        val target = File(trashDir, ".${file.nameWithoutExtension}__$stamp.${file.extension}")
         if (!file.renameTo(target)) {
             file.copyTo(target, overwrite = true)
             if (!file.delete()) throw RuleException("Impossible de retirer ${file.name}")
@@ -146,7 +148,7 @@ class VisitFolder(val dir: File) {
 
     private fun lastTrashFile(id: String): File? =
         (trashDir.listFiles() ?: emptyArray())
-            .filter { it.isFile && it.name.startsWith("${id}__") }
+            .filter { it.isFile && it.name.startsWith(".${id}__") }
             .maxByOrNull { it.name }
 
     private fun writeSafely(target: File, write: (File) -> Unit) {
@@ -165,7 +167,20 @@ class VisitFolder(val dir: File) {
     }
 
     companion object {
-        const val FOLDER_PREFIX = "Visite "
+        const val FOLDER_PREFIX = ""
+
+        /**
+         * Ouvre [dir] comme dossier de visite ; un dossier ordinaire (même vide) le devient :
+         * son plus grand numéro actuel sert de point de départ.
+         */
+        fun ensure(dir: File, createdAt: String = ""): VisitFolder {
+            if (!VisitState.isVisitFolder(dir)) {
+                val folder = VisitFolder(dir)
+                VisitState.save(dir, VisitState(reportName = dir.name, sheetName = "Photo", importedAt = createdAt,
+                    maxEverUsed = maxNumber(folder.ids())))
+            }
+            return VisitFolder(dir)
+        }
 
         fun numberOf(id: String): Int? = id.trim().toIntOrNull()?.takeIf { it > 0 }
 

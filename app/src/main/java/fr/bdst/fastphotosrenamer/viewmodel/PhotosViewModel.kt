@@ -16,6 +16,9 @@ import fr.bdst.fastphotosrenamer.storage.FolderManager
 import fr.bdst.fastphotosrenamer.storage.PhotoManager
 import fr.bdst.fastphotosrenamer.storage.PhotoRenamer
 import fr.bdst.fastphotosrenamer.utils.FilePathUtils
+import fr.bdst.fastphotosrenamer.visite.VisitExporter
+import fr.bdst.fastphotosrenamer.visite.VisitFolder
+import fr.bdst.fastphotosrenamer.visite.VisitState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +95,10 @@ class PhotosViewModel : ViewModel() {
                 val offset = _currentPage.value * PhotoManager.PAGE_SIZE
                 
                 // Charger une page de photos en utilisant PhotoManager
-                val (newPhotos, hasMore) = PhotoManager.loadPhotosPageFromFolder(
+                // (dossier de site : toutes les photos, dans l'ordre des numéros)
+                val (newPhotos, hasMore) = if (isSiteFolder(folderPath)) {
+                    if (offset > 0) Pair(emptyList(), false) else loadSiteFolder(context, folderPath)
+                } else PhotoManager.loadPhotosPageFromFolder(
                     context,
                     folderPath,
                     offset,
@@ -133,6 +139,20 @@ class PhotosViewModel : ViewModel() {
         }
     }
     
+    /** Dossier de site (dans DCIM/FPR) : photos numérotées, affichées dans l'ordre des numéros. */
+    private fun isSiteFolder(folderPath: String): Boolean =
+        folderPath.isNotEmpty() && !FilePathUtils.isCameraFolder(folderPath) &&
+            FilePathUtils.normalizePath(folderPath).startsWith(FilePathUtils.normalizePath(FilePathUtils.getAppFolderPath()) + "/")
+
+    private fun loadSiteFolder(context: Context, folderPath: String): Pair<List<PhotoModel>, Boolean> {
+        val (all, _) = PhotoManager.loadPhotosPageFromFolder(context, folderPath, 0, SITE_FOLDER_MAX)
+        val direct = FilePathUtils.normalizePath(folderPath)
+        val sorted = all
+            .filter { FilePathUtils.normalizePath(it.file.parent ?: "") == direct } // pas les sous-dossiers (corbeille)
+            .sortedWith { a, b -> VisitFolder.naturalCompare(a.file.nameWithoutExtension, b.file.nameWithoutExtension) }
+        return Pair(sorted, false)
+    }
+
     // Méthode pour charger la page suivante
     fun loadMorePhotos(context: Context) {
         if (_isLoadingMore.value || !_hasMorePhotos.value) {
@@ -203,7 +223,10 @@ class PhotosViewModel : ViewModel() {
             
             try {
                 // Utiliser PhotoManager pour charger les photos
-                val (loadedPhotos, hasMore) = PhotoManager.loadPhotos(context, _currentFolder.value)
+                val folderPath = _currentFolder.value
+                val (loadedPhotos, hasMore) = if (isSiteFolder(folderPath)) {
+                    withContext(Dispatchers.IO) { loadSiteFolder(context, folderPath) }
+                } else PhotoManager.loadPhotos(context, folderPath)
                 
                 _photos.value = loadedPhotos
                 _hasMorePhotos.value = hasMore
@@ -440,9 +463,9 @@ class PhotosViewModel : ViewModel() {
         viewModelScope.launch {
             _exportState.value = try {
                 val result = withContext(Dispatchers.IO) {
-                    PhotoExcelExporter.export(appContext, folder) { done, total ->
-                        _exportState.value = ExportState.InProgress(done, total)
-                    }
+                    val progress = { done: Int, total: Int -> _exportState.value = ExportState.InProgress(done, total) }
+                    if (VisitState.isVisitFolder(folder)) VisitExporter.export(appContext, folder, progress)
+                    else PhotoExcelExporter.export(appContext, folder, progress)
                 }
                 ExportState.Success(result.file, result.photoCount)
             } catch (e: PhotoExcelExporter.NoPhotosException) {
@@ -452,6 +475,10 @@ class PhotosViewModel : ViewModel() {
                 ExportState.Error("L'export a échoué : ${e.message ?: e.javaClass.simpleName}")
             }
         }
+    }
+
+    companion object {
+        private const val SITE_FOLDER_MAX = 5000
     }
 
     fun dismissExportState() {

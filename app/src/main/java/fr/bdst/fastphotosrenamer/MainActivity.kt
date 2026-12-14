@@ -23,12 +23,14 @@ import androidx.core.content.ContextCompat
 import fr.bdst.fastphotosrenamer.ui.screens.MainScreen
 import fr.bdst.fastphotosrenamer.ui.theme.FastPhotosRenamerTheme
 import fr.bdst.fastphotosrenamer.viewmodel.PhotosViewModel
+import fr.bdst.fastphotosrenamer.visite.VisitViewModel
 import androidx.core.app.ActivityCompat
 import java.io.File
 import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
     private val viewModel: PhotosViewModel by viewModels()
+    private val visitViewModel: VisitViewModel by viewModels()
     
     // Variable pour savoir si l'activité est créée pour la première fois ou après une rotation
     private var isInitialCreation = true
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     MainScreen(
                         viewModel = viewModel,
+                        visitViewModel = visitViewModel,
                         onCameraClick = { checkAndRequestCameraPermission() }
                     )
                 }
