@@ -126,6 +126,9 @@ fun MainScreen(
     var showRestoreDialog by remember { mutableStateOf(false) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReplaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Dossier de destination de la prise en cours : gardé même si Android ferme l'app
+    // pendant que l'appareil photo est ouvert (manque de mémoire)
+    var pendingCaptureFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var relaunchCamera by remember { mutableStateOf(false) }
 
     val reloadVisit: () -> Unit = {
@@ -142,12 +145,20 @@ fun MainScreen(
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = pendingCapturePath?.let { File(it) }
         val replaceId = pendingReplaceId
+        val folder = pendingCaptureFolder ?: viewModel.currentFolder.value
         pendingCapturePath = null
         pendingReplaceId = null
-        if (ok && file != null) {
-            visitViewModel.storeCapture(context, viewModel.currentFolder.value, file, replaceId) {
-                reloadVisit()
-                if (replaceId == null) relaunchCamera = true
+        pendingCaptureFolder = null
+        // Certains appareils photo renvoient « échec » alors que l'image est bien écrite
+        val gotImage = file != null && file.isFile && file.length() > 0
+        if (ok || gotImage) {
+            if (file != null) {
+                // Après une fermeture de l'app par Android, on revient sur le bon dossier
+                if (viewModel.currentFolder.value != folder) openFolder(folder)
+                visitViewModel.storeCapture(context, folder, file, replaceId) {
+                    reloadVisit()
+                    if (replaceId == null) relaunchCamera = true
+                }
             }
         }
     }
@@ -155,6 +166,7 @@ fun MainScreen(
     fun launchCaptureNow() {
         val file = visitViewModel.newCaptureFile(context)
         pendingCapturePath = file.absolutePath
+        pendingCaptureFolder = viewModel.currentFolder.value
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         try {
             takePictureLauncher.launch(uri)

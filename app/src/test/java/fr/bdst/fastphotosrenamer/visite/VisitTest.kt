@@ -123,6 +123,8 @@ class VisitTest {
         // Supprimer la plus grande puis ajouter : le suivant du plus grand présent (règle du 14/12)
         v.delete("6")
         assertEquals("6", v.addTag(70))
+        // Le 6 redonné n'est plus proposé au rétablissement
+        assertEquals(listOf("3"), v.state().deleted)
         // Un trou au milieu n'est jamais rebouché
         assertEquals(listOf(3), v.gaps())
         assertEquals("7", v.addTag(71))

@@ -213,7 +213,9 @@ class VisitViewModel : ViewModel() {
     /** Fichier temporaire où l'appareil photo enregistre la prochaine prise. */
     fun newCaptureFile(context: Context): File {
         val dir = File(context.cacheDir, "capture").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        // Ne retirer que les vieux restes : une prise récente peut encore attendre d'être rangée
+        val dayAgo = System.currentTimeMillis() - 24L * 3600 * 1000
+        dir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
         return File(dir, "prise_${System.currentTimeMillis()}.jpg")
     }
 
@@ -227,6 +229,7 @@ class VisitViewModel : ViewModel() {
             try {
                 val target = withContext(Dispatchers.IO) {
                     require(capture.isFile && capture.length() > 0) { "Aucune photo reçue de l'appareil photo" }
+                    require(isSiteFolder(folderPath)) { "Aucun dossier de site ouvert pour ranger la photo" }
                     val visit = VisitFolder.ensure(File(folderPath), now())
                     val id = if (replaceId != null) {
                         visit.replace(replaceId, "jpg") { moveFile(capture, it) }

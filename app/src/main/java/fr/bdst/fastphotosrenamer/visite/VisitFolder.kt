@@ -64,7 +64,8 @@ class VisitFolder(val dir: File) {
         val number = nextNumber()
         val target = File(dir, "$number.${cleanExt(extension)}")
         writeSafely(target, write)
-        save(state.copy(maxEverUsed = maxOf(state.maxEverUsed, number)))
+        // Un numéro redonné n'est plus « supprimé » : sa photo en corbeille ne peut plus être rétablie
+        save(state.copy(maxEverUsed = maxOf(state.maxEverUsed, number), deleted = state.deleted - number.toString()))
         return number.toString()
     }
 
