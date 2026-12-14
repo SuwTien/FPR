@@ -1,11 +1,11 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
-
-import java.io.FileInputStream
-import java.util.Properties
 
 // Charger les propriétés de signing
 val signingPropertiesFile = rootProject.file("signing.properties")
@@ -22,19 +22,22 @@ android {
     defaultConfig {
         applicationId = "fr.bdst.fastphotosrenamer"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 18
-        versionName = "1.1.9"
+        targetSdk = 35
+        versionCode = 21
+        versionName = "1.1.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("release.keystore") // Nouveau keystore simple
-            storePassword = "android"
-            keyAlias = "release"
-            keyPassword = "android"
+        // Les mots de passe sont lus dans signing.properties (à la racine, non versionné)
+        if (signingPropertiesFile.exists()) {
+            create("release") {
+                storeFile = file(signingProperties.getProperty("storeFile", "release.keystore"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias", "release")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
         }
     }
 
@@ -42,7 +45,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

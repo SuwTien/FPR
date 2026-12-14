@@ -25,13 +25,6 @@ class FilePathUtils {
             val dcimDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
             return File(dcimDir, APP_FOLDER_NAME).absolutePath
         }
-
-        /**
-         * Obtient le chemin du dossier par défaut pour les photos
-         */
-        fun getDefaultPhotoDir(): String {
-            return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).absolutePath
-        }
         
         /**
          * Vérifie si un chemin correspond au dossier DCIM/Camera
@@ -82,7 +75,7 @@ class FilePathUtils {
          * Vérifie si un fichier est une image basé sur son extension
          */
         fun isImageFile(fileName: String): Boolean {
-            val lowerName = fileName.toLowerCase()
+            val lowerName = fileName.lowercase()
             return lowerName.endsWith(".jpg") || 
                    lowerName.endsWith(".jpeg") || 
                    lowerName.endsWith(".png") || 

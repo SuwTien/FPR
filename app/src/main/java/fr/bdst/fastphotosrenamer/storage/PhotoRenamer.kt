@@ -1,441 +1,375 @@
 package fr.bdst.fastphotosrenamer.storage
 
+import android.Manifest
+import android.app.Activity
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.media.MediaScannerConnection
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.widget.Toast
 import fr.bdst.fastphotosrenamer.model.PhotoModel
-import fr.bdst.fastphotosrenamer.repository.interfaces.PhotoRepository
-import fr.bdst.fastphotosrenamer.utils.FilePathUtils
+import fr.bdst.fastphotosrenamer.utils.MediaScannerHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
-/**
- * Utilitaire pour renommer les photos
- */
 object PhotoRenamer {
-
-    /**
-     * Interface de callback pour les opérations de renommage de photos
-     * @deprecated Utilisez plutôt les Flows retournés par les méthodes
-     */
-    @Deprecated("Utilisez plutôt les Flows retournés par les méthodes, cette interface sera supprimée dans une future version")
+    
+    // Interface pour les callbacks après renommage
     interface RenameCallback {
         fun onRenameSuccess(newName: String)
         fun onRenameInProgress(inProgress: Boolean)
         fun onRenameComplete(reloadPhotos: Boolean)
     }
-
+    
     /**
-     * Renomme une photo et met à jour MediaStore
-     * @param context Le contexte de l'application
-     * @param photo La photo à renommer
-     * @param newName Le nouveau nom à appliquer
-     * @param callback Callback pour informer de la progression et du résultat (deprecated)
-     * @return true si l'opération a été initiée avec succès, false sinon
+     * Méthode principale pour renommer une photo
      */
-    fun renamePhoto(
-        context: Context,
-        photo: PhotoModel,
-        newName: String,
-        callback: RenameCallback
-    ): Boolean {
-        // Vérifier que les paramètres sont valides
-        if (newName.isBlank() || photo.path.isBlank()) {
-            return false
-        }
-        
-        // Callback pour indiquer que l'opération est en cours
+    fun renamePhoto(context: Context, photo: PhotoModel, newName: String, callback: RenameCallback): Boolean {
         callback.onRenameInProgress(true)
         
-        // Lancer l'opération asynchrone
-        GlobalScope.launch(Dispatchers.IO) {
-            try {
-                val parentPath = FilePathUtils.getParentFolderPath(photo.path)
-                if (parentPath == null) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Chemin parent non trouvé", Toast.LENGTH_SHORT).show()
-                        callback.onRenameInProgress(false)
-                        callback.onRenameComplete(false)
-                    }
-                    return@launch
-                }
+        try {
+            // Vérifier les permissions
+            if (!checkPermissions(context)) {
+                callback.onRenameInProgress(false)
+                return false
+            }
+            
+            val contentResolver: ContentResolver = context.contentResolver
+            
+            // Détection du type de stockage
+            val isOnSDCard = photo.file.absolutePath.startsWith("/storage/") && 
+                            !photo.file.absolutePath.startsWith("/storage/emulated/0")
+            
+            // NOUVELLE PARTIE: Bloquer le renommage sur carte SD avec message explicatif
+            if (isOnSDCard) {
+                Toast.makeText(
+                    context, 
+                    "Le renommage sur carte SD n'est pas pris en charge dans cette version. " +
+                    "Veuillez utiliser le stockage interne.",
+                    Toast.LENGTH_LONG
+                ).show()
+                callback.onRenameInProgress(false)
+                return false
+            }
+            
+            // Si c'est sur le stockage interne, procéder au renommage normal
+            return renameOnInternalStorage(context, photo, newName, contentResolver, callback)
+            
+        } catch (e: Exception) {
+            Toast.makeText(context, "Exception: ${e.message}", Toast.LENGTH_SHORT).show()
+            e.printStackTrace()
+            
+            // Vérifier si le renommage a quand même réussi
+            val newFile = File(photo.file.parent, newName)
+            if (newFile.exists()) {
+                callback.onRenameSuccess(newName)
+                callback.onRenameComplete(true)
+                return true
+            }
+            
+            callback.onRenameInProgress(false)
+            return false
+        } finally {
+            // Toujours désactiver l'indicateur de progression
+            callback.onRenameInProgress(false)
+        }
+    }
+    
+    /**
+     * Vérifier les permissions nécessaires selon la version d'Android
+     */
+    private fun checkPermissions(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                Toast.makeText(context, "L'accès à tous les fichiers est nécessaire pour renommer", Toast.LENGTH_LONG).show()
                 
-                val oldFile = File(photo.path)
-                if (!oldFile.exists()) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Fichier non trouvé", Toast.LENGTH_SHORT).show()
-                        callback.onRenameInProgress(false)
-                        callback.onRenameComplete(false)
-                    }
-                    return@launch
-                }
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                val uri = Uri.fromParts("package", context.packageName, null)
+                intent.data = uri
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 
-                // Créer le fichier avec le nouveau nom
-                val newFile = File(parentPath, newName)
-                
-                // Vérifier si un fichier avec ce nom existe déjà
-                if (newFile.exists()) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Un fichier avec ce nom existe déjà", Toast.LENGTH_SHORT).show()
-                        callback.onRenameInProgress(false)
-                        callback.onRenameComplete(false)
-                    }
-                    return@launch
-                }
-                
-                // Tentative de renommage direct du fichier
-                val success = oldFile.renameTo(newFile)
-                if (success) {
-                    // Mettre à jour MediaStore
-                    updateMediaStore(context, photo, newFile)
-                    
-                    withContext(Dispatchers.Main) {
-                        // Informer du succès via callback
-                        callback.onRenameSuccess(newName)
-                        callback.onRenameInProgress(false)
-                        callback.onRenameComplete(true)
-                        
-                        // Afficher message de confirmation
-                        Toast.makeText(context, "Photo renommée en $newName", Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Échec du renommage", Toast.LENGTH_SHORT).show()
-                        callback.onRenameInProgress(false)
-                        callback.onRenameComplete(false)
-                    }
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Erreur: ${e.message}", Toast.LENGTH_SHORT).show()
-                    callback.onRenameInProgress(false)
-                    callback.onRenameComplete(false)
-                }
+                context.startActivity(intent)
+                return false
             }
         }
+        // Pour Android 8-10, les permissions WRITE_EXTERNAL_STORAGE suffisent (déjà dans le Manifest)
         
         return true
     }
     
     /**
-     * Version moderne qui utilise les Flow au lieu des callbacks
-     * @param context Le contexte de l'application
-     * @param photo La photo à renommer
-     * @param newName Le nouveau nom à appliquer
-     * @return Un Flow émettant les résultats du processus de renommage
+     * Méthodes pour le renommage sur stockage interne
      */
-    fun renamePhotoFlow(
+    private fun renameOnInternalStorage(
         context: Context,
         photo: PhotoModel,
-        newName: String
-    ): Flow<PhotoRepository.RenameResult> = flow {
-        // Émettre l'état "en cours"
-        emit(PhotoRepository.RenameResult(
-            success = false,
-            inProgress = true
-        ))
+        newName: String,
+        contentResolver: ContentResolver,
+        callback: RenameCallback
+    ): Boolean {
+        val oldFile = photo.file
         
-        try {
-            // Vérifier que les paramètres sont valides
-            if (newName.isBlank() || photo.path.isBlank()) {
-                val errorMsg = "Paramètres invalides: nom='$newName', chemin='${photo.path}'"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            val parentPath = FilePathUtils.getParentFolderPath(photo.path)
-            if (parentPath == null) {
-                val errorMsg = "Chemin parent non trouvé pour: ${photo.path}"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            val oldFile = File(photo.path)
-            if (!oldFile.exists()) {
-                val errorMsg = "Fichier non trouvé: ${photo.path}"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            // Vérifier que le fichier source est accessible en lecture
-            if (!oldFile.canRead()) {
-                val errorMsg = "Fichier non lisible: ${photo.path}"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            // Vérifier que le répertoire parent est accessible en écriture
-            val parentDir = File(parentPath)
-            if (!parentDir.canWrite()) {
-                val errorMsg = "Dossier parent non accessible en écriture: $parentPath"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            // Créer le fichier avec le nouveau nom
-            val newFile = File(parentPath, newName)
-            
-            // Vérifier si un fichier avec ce nom existe déjà
-            if (newFile.exists()) {
-                val errorMsg = "Un fichier avec ce nom existe déjà: ${newFile.absolutePath}"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
-                return@flow
-            }
-            
-            android.util.Log.d("PhotoRenamer", "Tentative de renommage: ${oldFile.absolutePath} -> ${newFile.absolutePath}")
-            
-            // Méthode alternative avec copie explicite puis suppression si renameTo échoue
-            var success = oldFile.renameTo(newFile)
-            
-            if (!success) {
-                android.util.Log.w("PhotoRenamer", "renameTo a échoué, tentative de copie/suppression")
+        // Vérifier que le fichier existe
+        if (!oldFile.exists()) {
+            Toast.makeText(context, "Fichier introuvable", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        
+        val parentPath = oldFile.parent ?: return false
+        val newFile = File(parentPath, newName)
+        
+        // Vérifier que le nom n'est pas déjà utilisé
+        if (newFile.exists()) {
+            Toast.makeText(context, "Un fichier avec ce nom existe déjà", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        
+        // 1. MÉTHODE PRINCIPALE: Utiliser directement la méthode de renommage standard
+        val success = oldFile.renameTo(newFile)
+        
+        // Si le renommage a réussi, mettre à jour MediaStore
+        if (success) {
+            try {
+                // Sur Android 10+, utiliser une approche plus moderne avec MediaStore
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, newName)
+                        put(MediaStore.Images.Media.RELATIVE_PATH, getRelativePath(newFile))
+                        put(MediaStore.Images.Media._ID, getMediaStoreId(contentResolver, photo.uri))
+                    }
+                    contentResolver.update(photo.uri, values, null, null)
+                } else {
+                    // Pour les anciennes versions, mise à jour standard
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, newName)
+                        put(MediaStore.Images.Media.DATA, newFile.absolutePath)
+                    }
+                    contentResolver.update(photo.uri, values, null, null)
+                }
                 
+                // Notifier le système du changement
+                MediaScannerHelper.scanFile(context, newFile)
+                
+                // Tout s'est bien passé
+                callback.onRenameSuccess(newName)
+                callback.onRenameComplete(true)
+                return true
+            } catch (e: Exception) {
+                // Le fichier a été renommé mais il y a eu un problème avec MediaStore
+                // On considère quand même que c'est un succès, mais on log l'erreur
+                android.util.Log.e("PhotoRenamer", "Erreur MediaStore: ${e.message}")
+                callback.onRenameSuccess(newName)
+                callback.onRenameComplete(true)
+                return true
+            }
+        }
+        
+        // 2. MÉTHODE ALTERNATIVE: Si le renommage direct a échoué mais qu'on est sur Android 10+
+        // On tente d'utiliser directement MediaStore pour renommer
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, newName)
+                    // Marquer comme 'en attente' pendant l'opération
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                
+                // Mettre à jour le MediaStore
+                contentResolver.update(photo.uri, values, null, null)
+                
+                // Marquer comme plus en attente
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(photo.uri, values, null, null)
+                
+                // Vérifier si le fichier a bien été renommé
+                if (newFile.exists()) {
+                    callback.onRenameSuccess(newName)
+                    callback.onRenameComplete(true)
+                    return true
+                }
+            } catch (e: Exception) {
+                // Échec de la méthode MediaStore
+                android.util.Log.e("PhotoRenamer", "Erreur MediaStore: ${e.message}")
+            }
+        }
+        
+        // 3. MÉTHODE DE DERNIER RECOURS: Si tout a échoué, on utilise copier/supprimer
+        // mais on préserve les métadonnées autant que possible
+        try {
+            // Récupérer les métadonnées avant la copie
+            val lastModified = oldFile.lastModified()
+            val dateAdded = getDateAddedFromMediaStore(contentResolver, oldFile)
+            val dateCreated = getDateCreatedFromMediaStore(contentResolver, oldFile)
+            
+            // Copier le fichier
+            oldFile.inputStream().use { input ->
+                newFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            
+            // Vérifier que la copie a réussi
+            if (newFile.exists() && newFile.length() == oldFile.length()) {
+                // Restaurer la date de modification
+                newFile.setLastModified(lastModified)
+                
+                // Supprimer l'original
+                oldFile.delete()
+                
+                // Mettre à jour MediaStore
                 try {
-                    // Tenter une copie suivie d'une suppression
-                    oldFile.inputStream().use { input ->
-                        newFile.outputStream().use { output ->
-                            input.copyTo(output)
+                    // Supprimer l'ancienne entrée
+                    contentResolver.delete(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        "${MediaStore.Images.Media.DATA} = ?",
+                        arrayOf(oldFile.absolutePath)
+                    )
+                    
+                    // Ajouter la nouvelle entrée avec les dates préservées
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DATA, newFile.absolutePath)
+                        put(MediaStore.Images.Media.DISPLAY_NAME, newName)
+                        put(MediaStore.Images.Media.MIME_TYPE, getMimeType(newName))
+                        put(MediaStore.Images.Media.DATE_MODIFIED, lastModified / 1000)
+                        
+                        // Préserver les dates originales
+                        if (dateCreated > 0) {
+                            put(MediaStore.Images.Media.DATE_TAKEN, dateCreated)
+                        }
+                        if (dateAdded > 0) {
+                            put(MediaStore.Images.Media.DATE_ADDED, dateAdded / 1000)
                         }
                     }
                     
-                    // Vérifier que la copie a réussi (taille et existence)
-                    if (newFile.exists() && newFile.length() == oldFile.length()) {
-                        // Suppression de l'ancien fichier
-                        success = oldFile.delete()
-                        if (!success) {
-                            android.util.Log.w("PhotoRenamer", "La copie a réussi mais la suppression a échoué")
-                            // On considère quand même que c'est un succès car le fichier est copié
-                            success = true
-                        }
-                    } else {
-                        android.util.Log.e("PhotoRenamer", "Échec de copie: nouveau fichier invalide")
-                    }
+                    contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    MediaScannerHelper.scanFile(context, newFile)
+                    
+                    callback.onRenameSuccess(newName)
+                    callback.onRenameComplete(true)
+                    return true
                 } catch (e: Exception) {
-                    android.util.Log.e("PhotoRenamer", "Erreur pendant la copie: ${e.message}", e)
-                    success = false
+                    // Le fichier a été renommé mais il y a eu un problème avec MediaStore
+                    android.util.Log.e("PhotoRenamer", "Erreur MediaStore: ${e.message}")
+                    callback.onRenameSuccess(newName)
+                    callback.onRenameComplete(true)
+                    return true
                 }
             }
+        } catch (e: Exception) {
+            android.util.Log.e("PhotoRenamer", "Erreur dernière méthode: ${e.message}")
+        }
+        
+        // Si tout a échoué
+        Toast.makeText(context, "Impossible de renommer le fichier", Toast.LENGTH_SHORT).show()
+        return false
+    }
+    
+    /**
+     * Récupère la date d'ajout d'un fichier depuis MediaStore
+     */
+    private fun getDateAddedFromMediaStore(contentResolver: ContentResolver, file: File): Long {
+        try {
+            val cursor = contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media.DATE_ADDED),
+                "${MediaStore.Images.Media.DATA} = ?",
+                arrayOf(file.absolutePath),
+                null
+            )
             
-            if (success) {
-                android.util.Log.i("PhotoRenamer", "Renommage réussi: ${newFile.absolutePath}")
-                
-                // Mettre à jour MediaStore
-                updateMediaStoreFlow(context, photo, newFile)
-                
-                // Afficher message de confirmation dans le thread principal
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Photo renommée en $newName", Toast.LENGTH_SHORT).show()
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val columnIndex = it.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                    if (columnIndex != -1) {
+                        return it.getLong(columnIndex) * 1000 // Convertir en millisecondes
+                    }
                 }
-                
-                emit(PhotoRepository.RenameResult(
-                    success = true,
-                    newName = newName,
-                    inProgress = false,
-                    reloadNeeded = true
-                ))
+            }
+        } catch (e: Exception) {
+            // Ignorer l'erreur
+        }
+        
+        return 0
+    }
+    
+    /**
+     * Récupère la date de création (prise de vue) d'un fichier depuis MediaStore
+     */
+    private fun getDateCreatedFromMediaStore(contentResolver: ContentResolver, file: File): Long {
+        try {
+            val cursor = contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media.DATE_TAKEN),
+                "${MediaStore.Images.Media.DATA} = ?",
+                arrayOf(file.absolutePath),
+                null
+            )
+            
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val columnIndex = it.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                    if (columnIndex != -1) {
+                        return it.getLong(columnIndex)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Ignorer l'erreur
+        }
+        
+        return 0
+    }
+    
+    /**
+     * Obtient l'ID MediaStore à partir d'une URI
+     */
+    private fun getMediaStoreId(contentResolver: ContentResolver, uri: Uri): Long {
+        var id = 0L
+        try {
+            contentResolver.query(uri, arrayOf(MediaStore.Images.Media._ID), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                    id = cursor.getLong(idColumn)
+                }
+            }
+        } catch (e: Exception) {
+            // Ignorer les erreurs
+        }
+        return id
+    }
+    
+    /**
+     * Obtient le chemin relatif d'un fichier pour MediaStore
+     */
+    private fun getRelativePath(file: File): String {
+        val path = file.absolutePath
+        val dcimIndex = path.indexOf("/DCIM/")
+        
+        return if (dcimIndex != -1) {
+            "DCIM/" + path.substring(dcimIndex + 6, path.lastIndexOf("/"))
+        } else {
+            val picturesIndex = path.indexOf("/Pictures/")
+            if (picturesIndex != -1) {
+                "Pictures/" + path.substring(picturesIndex + 10, path.lastIndexOf("/"))
             } else {
-                val errorMsg = "Échec du renommage après plusieurs tentatives"
-                android.util.Log.e("PhotoRenamer", errorMsg)
-                
-                // Afficher message d'erreur dans le thread principal
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, errorMsg, Toast.LENGTH_SHORT).show()
-                }
-                
-                emit(PhotoRepository.RenameResult(
-                    success = false,
-                    inProgress = false,
-                    error = errorMsg
-                ))
+                ""
             }
-        } catch (e: Exception) {
-            val errorMsg = "Erreur: ${e.message}"
-            android.util.Log.e("PhotoRenamer", errorMsg, e)
-            
-            // Afficher message d'erreur dans le thread principal
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, errorMsg, Toast.LENGTH_SHORT).show()
-            }
-            
-            emit(PhotoRepository.RenameResult(
-                success = false,
-                inProgress = false,
-                error = errorMsg
-            ))
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
-    /**
-     * Version Flow-compatible pour mettre à jour MediaStore
-     */
-    private fun updateMediaStoreFlow(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        // Approche différente selon la version d'Android
-        when {
-            // Android 10+ (Q) - méthode moderne
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                updateMediaStoreModernFlow(context, oldPhoto, newFile)
-            }
-            // Android 9- (P et avant) - méthode classique
-            else -> {
-                updateMediaStoreLegacyFlow(context, oldPhoto, newFile)
-            }
-        }
-        
-        // Notifier le système du changement
-        val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-        mediaScanIntent.data = Uri.fromFile(newFile)
-        context.sendBroadcast(mediaScanIntent)
-        
-        // Forcer une mise à jour du fichier pour éviter les problèmes de cache
-        MediaScannerConnection.scanFile(
-            context,
-            arrayOf(newFile.absolutePath),
-            null
-        ) { _, _ -> 
-            // Scan terminé, rien à faire ici
-        }
-    }
-    
-    /**
-     * Met à jour MediaStore sur les versions modernes d'Android (10+) - compatible avec Flow
-     */
-    private fun updateMediaStoreModernFlow(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        val resolver = context.contentResolver
-        
-        try {
-            // Créer des values pour la mise à jour
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, newFile.name)
-                put(MediaStore.MediaColumns.DATA, newFile.absolutePath)
-            }
-            
-            // Mettre à jour l'entrée existante
-            resolver.update(oldPhoto.uri, values, null, null)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            
-            // Fallback : suppression et création d'une nouvelle entrée
-            try {
-                resolver.delete(oldPhoto.uri, null, null)
-                
-                // Rafraîchir la base de données MediaStore
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(newFile.absolutePath),
-                    null,
-                    null
-                )
-            } catch (e2: Exception) {
-                e2.printStackTrace()
-            }
-        }
-    }
-    
-    /**
-     * Met à jour MediaStore sur les versions antérieures d'Android (avant 10) - compatible avec Flow
-     */
-    private fun updateMediaStoreLegacyFlow(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        val resolver = context.contentResolver
-        
-        try {
-            // Supprimer l'ancienne entrée
-            resolver.delete(oldPhoto.uri, null, null)
-            
-            // Créer une nouvelle entrée
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, newFile.name)
-                put(MediaStore.Images.Media.DATA, newFile.absolutePath)
-                put(MediaStore.Images.Media.MIME_TYPE, getMimeType(newFile.name))
-                put(MediaStore.Images.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
-                put(MediaStore.Images.Media.DATE_MODIFIED, newFile.lastModified() / 1000)
-                put(MediaStore.Images.Media.SIZE, newFile.length())
-            }
-            
-            val externalUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            resolver.insert(externalUri, values)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-    
-    // Méthodes de support pour la compatibilité avec l'ancienne approche
-    
-    /**
-     * Met à jour les entrées MediaStore suite au renommage d'un fichier
-     * @deprecated Utilisez updateMediaStoreFlow à la place
-     */
-    @Deprecated("Utilisez updateMediaStoreFlow à la place")
-    private suspend fun updateMediaStore(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        // Déléguer à la version Flow-compatible
-        updateMediaStoreFlow(context, oldPhoto, newFile)
-    }
-    
-    /**
-     * Met à jour MediaStore sur les versions modernes d'Android (10+)
-     * @deprecated Utilisez updateMediaStoreModernFlow à la place
-     */
-    @Deprecated("Utilisez updateMediaStoreModernFlow à la place")
-    private suspend fun updateMediaStoreModern(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        updateMediaStoreModernFlow(context, oldPhoto, newFile)
-    }
-    
-    /**
-     * Met à jour MediaStore sur les versions antérieures d'Android (avant 10)
-     * @deprecated Utilisez updateMediaStoreLegacyFlow à la place
-     */
-    @Deprecated("Utilisez updateMediaStoreLegacyFlow à la place")
-    private fun updateMediaStoreLegacy(context: Context, oldPhoto: PhotoModel, newFile: File) {
-        updateMediaStoreLegacyFlow(context, oldPhoto, newFile)
-    }
-    
-    /**
-     * Obtient le type MIME d'un fichier à partir de son extension
-     */
     private fun getMimeType(fileName: String): String {
-        val extension = fileName.substring(fileName.lastIndexOf(".") + 1).lowercase()
+        val extension = fileName.substring(fileName.lastIndexOf(".") + 1).lowercase(Locale.ROOT)
         return when (extension) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"

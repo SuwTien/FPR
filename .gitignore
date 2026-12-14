@@ -88,3 +88,6 @@ lint/tmp/
 
 # Temporary files
 temp/
+
+# Mots de passe de signature
+signing.properties

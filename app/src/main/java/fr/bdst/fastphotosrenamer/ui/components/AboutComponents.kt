@@ -434,7 +434,7 @@ fun CreditsDialog(onDismiss: () -> Unit) {
                 )
                 
                 Text(
-                    text = "Claude 3.7 (Anthropic)",
+                    text = "Claude 3.7 - 4.5 Sonnet (Anthropic)",
                     style = MaterialTheme.typography.bodyLarge
                 )
                 

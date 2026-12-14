@@ -149,7 +149,20 @@ class MainActivity : ComponentActivity() {
     }
     
     private fun checkAndRequestAllPermissions() {
-        // Choisir la permission appropriée selon la version Android
+        // Pour Android 10 (API 29) spécifiquement, nous devons nous assurer que WRITE_EXTERNAL_STORAGE est accordé
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                // Demander explicitement cette permission pour Android 10
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    WRITE_PERMISSION_REQUEST_CODE
+                )
+                return // Sortir pour attendre le résultat de la demande
+            }
+        }
+        
+        // Pour le reste du code, continuer comme avant
         if (Build.VERSION.SDK_INT >= 33) {
             // Pour Android 13+, utiliser READ_MEDIA_IMAGES
             val mediaPermission = Manifest.permission.READ_MEDIA_IMAGES
@@ -192,14 +205,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         
-        // Pour Android 11+, informer l'utilisateur sur l'accès à tous les fichiers
+        // Pour Android 11+, demander directement l'accès à tous les fichiers
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!areAllFilesPermissionsGranted()) {
-                Toast.makeText(
-                    this,
-                    "Pour renommer les photos, vous devrez accorder l'accès à tous les fichiers dans les paramètres",
-                    Toast.LENGTH_LONG
-                ).show()
+                // Au lieu de simplement afficher un message, demander directement la permission
+                requestAllFilesPermission()
             }
         }
     }
@@ -249,15 +259,12 @@ class MainActivity : ComponentActivity() {
         // Vérifier l'existence des dossiers sans changer le dossier courant
         ensureAppFolderExistsWithoutChangingCurrentFolder()
         
-        // Vérifier si une opération de renommage est en cours
-        val isRenameOperationInProgress = viewModel.isRenameOperationInProgress.value
-        
-        // Recharger les photos uniquement si les permissions sont accordées ET qu'aucune opération de renommage n'est en cours
-        if (areMediaPermissionsGranted() && !isRenameOperationInProgress) {
+        // Recharger les photos uniquement si les permissions sont accordées
+        if (areMediaPermissionsGranted()) {
             // Au lieu de charger DCIM/Camera par défaut, on charge le dossier actuellement sélectionné
-            val currentFolderPath = viewModel.currentFolder.value
-            if (!currentFolderPath.isNullOrEmpty()) {
-                viewModel.loadPhotosFromFolder(this, currentFolderPath)
+            val currentFolder = viewModel.currentFolder.value
+            if (currentFolder.isNotEmpty()) {
+                viewModel.loadPhotosFromFolder(this, currentFolder)
             } else {
                 // Seulement si aucun dossier n'est sélectionné, on charge le dossier par défaut
                 viewModel.loadPhotos(this)

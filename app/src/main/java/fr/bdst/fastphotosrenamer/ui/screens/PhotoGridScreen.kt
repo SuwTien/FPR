@@ -15,7 +15,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Photo
@@ -53,8 +61,26 @@ fun PhotoGridScreen(
 ) {
     if (showImages) {
         // Affichage en grille avec images
+        val gridState = rememberLazyGridState()
+        
+        // Détection du scroll pour chargement automatique
+        LaunchedEffect(gridState, hasMorePhotos, isLoadingMore) {
+            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                .distinctUntilChanged()
+                .filter { lastVisibleIndex ->
+                    lastVisibleIndex != null && 
+                    hasMorePhotos && 
+                    !isLoadingMore && 
+                    lastVisibleIndex >= photos.size - 5 // Charger quand on arrive à 5 éléments de la fin
+                }
+                .collect {
+                    onLoadMore()
+                }
+        }
+        
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),  // Retour à 3 colonnes
+            columns = GridCells.Fixed(3),
+            state = gridState,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = modifier.padding(4.dp)
@@ -68,8 +94,8 @@ fun PhotoGridScreen(
                 )
             }
             
-            // Ajouter un indicateur de chargement ou un élément pour charger plus
-            if (photos.isNotEmpty()) {
+            // Indicateur de chargement en bas
+            if (isLoadingMore && photos.isNotEmpty()) {
                 item(span = { GridItemSpan(3) }) {
                     Box(
                         modifier = Modifier
@@ -77,30 +103,36 @@ fun PhotoGridScreen(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        when {
-                            isLoadingMore -> {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    modifier = Modifier.size(36.dp),
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    strokeWidth = 3.dp
-                                )
-                            }
-                            hasMorePhotos -> {
-                                androidx.compose.material3.Button(
-                                    onClick = onLoadMore,
-                                    modifier = Modifier.padding(8.dp)
-                                ) {
-                                    Text("Charger plus de photos")
-                                }
-                            }
-                        }
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(36.dp),
+                            color = MaterialTheme.colorScheme.secondary,
+                            strokeWidth = 3.dp
+                        )
                     }
                 }
             }
         }
     } else {
         // Affichage en liste quand les images sont désactivées
+        val listState = rememberLazyListState()
+        
+        // Détection du scroll pour chargement automatique
+        LaunchedEffect(listState, hasMorePhotos, isLoadingMore) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                .distinctUntilChanged()
+                .filter { lastVisibleIndex ->
+                    lastVisibleIndex != null && 
+                    hasMorePhotos && 
+                    !isLoadingMore && 
+                    lastVisibleIndex >= photos.size - 5 // Charger quand on arrive à 5 éléments de la fin
+                }
+                .collect {
+                    onLoadMore()
+                }
+        }
+        
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = modifier.padding(4.dp)
         ) {
@@ -127,8 +159,8 @@ fun PhotoGridScreen(
                 )
             }
             
-            // Ajouter un indicateur de chargement ou un élément pour charger plus
-            if (photos.isNotEmpty()) {
+            // Indicateur de chargement en bas
+            if (isLoadingMore && photos.isNotEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -136,23 +168,11 @@ fun PhotoGridScreen(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        when {
-                            isLoadingMore -> {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    modifier = Modifier.size(36.dp),
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    strokeWidth = 3.dp
-                                )
-                            }
-                            hasMorePhotos -> {
-                                androidx.compose.material3.Button(
-                                    onClick = onLoadMore,
-                                    modifier = Modifier.padding(8.dp)
-                                ) {
-                                    Text("Charger plus de photos")
-                                }
-                            }
-                        }
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(36.dp),
+                            color = MaterialTheme.colorScheme.secondary,
+                            strokeWidth = 3.dp
+                        )
                     }
                 }
             }
