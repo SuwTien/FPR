@@ -41,7 +41,7 @@ fun PhotoDetailScreen(
     photos: List<PhotoModel>,
     photoIndex: Int,
     onBack: () -> Unit,
-    onRename: (PhotoModel, String, Context) -> Unit,
+    onRename: (PhotoModel, String, Context) -> Boolean,
     onDelete: (PhotoModel, Context) -> Boolean,
     viewModel: PhotosViewModel,
     startInRenamingMode: Boolean = true
@@ -193,10 +193,13 @@ fun PhotoDetailScreen(
                                             textFieldValue.text
                                         }
                                         keyboardController?.hide()
-                                        // Ne pas revenir immédiatement, attendre le résultat du renommage
-                                        isRenaming = false 
-                                        onRename(currentPhoto, newFullName, context)
-                                        // Ne JAMAIS appeler onBack() ici, c'est fait dans le callback du ViewModel
+                                        val success = onRename(currentPhoto, newFullName, context)
+                                        if (success) {
+                                            isRenaming = false
+                                            coroutineScope.launch {
+                                                onBack()
+                                            }
+                                        }
                                     }
                                 }
                             ),
@@ -272,10 +275,13 @@ fun PhotoDetailScreen(
                                         textFieldValue.text
                                     }
                                     keyboardController?.hide()
-                                    // Ne pas revenir immédiatement, attendre le résultat du renommage
-                                    isRenaming = false 
-                                    onRename(currentPhoto, newFullName, context)
-                                    // Ne JAMAIS appeler onBack() ici, c'est fait dans le callback du ViewModel
+                                    val success = onRename(currentPhoto, newFullName, context)
+                                    if (success) {
+                                        isRenaming = false
+                                        coroutineScope.launch {
+                                            onBack()
+                                        }
+                                    }
                                 }
                             },
                             enabled = isRenameEnabled,
