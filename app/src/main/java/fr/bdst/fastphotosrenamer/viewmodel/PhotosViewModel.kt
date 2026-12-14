@@ -10,15 +10,18 @@ import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fr.bdst.fastphotosrenamer.export.PhotoExcelExporter
 import fr.bdst.fastphotosrenamer.model.PhotoModel
 import fr.bdst.fastphotosrenamer.storage.FolderManager
 import fr.bdst.fastphotosrenamer.storage.PhotoManager
 import fr.bdst.fastphotosrenamer.storage.PhotoRenamer
 import fr.bdst.fastphotosrenamer.utils.FilePathUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class PhotosViewModel : ViewModel() {
@@ -401,5 +404,57 @@ class PhotosViewModel : ViewModel() {
     // Mémoriser que l'on vient du mode plein écran
     fun setWasInFullscreenMode(value: Boolean) {
         _wasInFullscreenMode.value = value
+    }
+
+    // ---------------------------------------------------------------- Export Excel
+
+    sealed class ExportState {
+        object Idle : ExportState()
+        data class InProgress(val done: Int, val total: Int) : ExportState()
+        data class Success(val file: File, val photoCount: Int) : ExportState()
+        data class Error(val message: String) : ExportState()
+    }
+
+    private val _exportState = MutableStateFlow<ExportState>(ExportState.Idle)
+    val exportState: StateFlow<ExportState> = _exportState
+
+    /**
+     * Dossier réellement affiché : le même choix que le chargement des photos
+     * (dossier sélectionné, sinon DCIM/Camera, sinon DCIM/FPR).
+     */
+    private fun displayedFolder(): File {
+        val current = _currentFolder.value
+        if (current.isNotEmpty()) {
+            return if (FilePathUtils.isCameraFolder(current)) File(FilePathUtils.getCameraFolderPath()) else File(current)
+        }
+        val camera = File(FilePathUtils.getCameraFolderPath())
+        return if (camera.isDirectory) camera else File(FilePathUtils.getAppFolderPath())
+    }
+
+    /** Crée dans le dossier affiché un fichier Excel avec l'onglet « Photo ». */
+    fun exportToExcel(context: Context) {
+        if (_exportState.value is ExportState.InProgress) return
+        val appContext = context.applicationContext
+        val folder = displayedFolder()
+        _exportState.value = ExportState.InProgress(0, 0)
+        viewModelScope.launch {
+            _exportState.value = try {
+                val result = withContext(Dispatchers.IO) {
+                    PhotoExcelExporter.export(appContext, folder) { done, total ->
+                        _exportState.value = ExportState.InProgress(done, total)
+                    }
+                }
+                ExportState.Success(result.file, result.photoCount)
+            } catch (e: PhotoExcelExporter.NoPhotosException) {
+                ExportState.Error("Aucune photo à exporter dans le dossier « ${folder.name} ».")
+            } catch (e: Exception) {
+                android.util.Log.e("PhotosViewModel", "Erreur export Excel", e)
+                ExportState.Error("L'export a échoué : ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun dismissExportState() {
+        if (_exportState.value !is ExportState.InProgress) _exportState.value = ExportState.Idle
     }
 }

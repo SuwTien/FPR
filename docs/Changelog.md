@@ -1,5 +1,17 @@
 # Changelog FastPhotosRenamer
 
+## 14 décembre 2026 - Version 1.1.12 - Export Excel
+
+### Ajouts
+- **Exporter (Excel)** en tête du menu ⋮ : crée dans le dossier affiché un nouveau fichier `Photos_<dossier>.xlsx`
+  avec un onglet « Photo » identique à celui de la macro VBA (titre « Annexes », colonnes ID / Photo / Horodatage,
+  largeurs 5 / 60 / 30, lignes de 235 pt, photos de 300 pt de large recadrées à 225 pt, impression portrait sur
+  une page de large, feuille protégée par le même mot de passe).
+- ID = nom de la photo sans extension, photos triées dans l'ordre naturel (2 avant 10).
+- Date de prise de vue (EXIF) incrustée en bas à gauche de la photo et reprise dans « Prise le : … ».
+- Les photos d'origine ne sont pas modifiées. Boutons « Ouvrir » et « Partager » à la fin de l'export.
+
+
 ## 28 janvier 2026 - Version 1.1.11 - Scroll infini automatique
 
 ### Améliorations
