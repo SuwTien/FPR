@@ -16,12 +16,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +50,8 @@ fun AboutMenuButton(
     onShowAboutMenuChange: (Boolean) -> Unit = {},
     onShowFunctionalityDialog: () -> Unit = {},
     onShowLicenseDialog: () -> Unit = {},
-    onShowCreditsDialog: () -> Unit = {}
+    onShowCreditsDialog: () -> Unit = {},
+    onExportClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     
@@ -66,6 +69,17 @@ fun AboutMenuButton(
             expanded = showAboutMenu,
             onDismissRequest = { onShowAboutMenuChange(false) }
         ) {
+            DropdownMenuItem(
+                text = { Text("Exporter (Excel)") },
+                leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                onClick = {
+                    onShowAboutMenuChange(false)
+                    onExportClick()
+                }
+            )
+
+            HorizontalDivider()
+
             DropdownMenuItem(
                 text = { Text("Fonctionnement") },
                 onClick = {

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.bdst.fastphotosrenamer.export.ExportDialogs
 import fr.bdst.fastphotosrenamer.viewmodel.PhotosViewModel
 import fr.bdst.fastphotosrenamer.ui.components.FolderPickerDialog
 import fr.bdst.fastphotosrenamer.ui.components.CreateFolderDialog
@@ -88,6 +89,7 @@ fun MainScreen(
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle(initialValue = false)
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle(initialValue = false)
     val hasMorePhotos by viewModel.hasMorePhotos.collectAsStateWithLifecycle(initialValue = false)
+    val exportState by viewModel.exportState.collectAsStateWithLifecycle()
     
     // Nouveaux états pour le mode plein écran
     val fullscreenMode by viewModel.fullscreenMode.collectAsStateWithLifecycle(initialValue = false)
@@ -260,7 +262,8 @@ fun MainScreen(
                             onShowAboutMenuChange = { showAboutMenu = it },
                             onShowFunctionalityDialog = { showFunctionalityDialog = true },
                             onShowLicenseDialog = { showLicenseDialog = true },
-                            onShowCreditsDialog = { showCreditsDialog = true }
+                            onShowCreditsDialog = { showCreditsDialog = true },
+                            onExportClick = { viewModel.exportToExcel(context) }
                         )
                     }
                 )
@@ -374,4 +377,10 @@ fun MainScreen(
             onDismiss = { showCreditsDialog = false }
         )
     }
+
+    // Avancement et résultat de l'export Excel
+    ExportDialogs(
+        state = exportState,
+        onDismiss = { viewModel.dismissExportState() }
+    )
 }
