@@ -10,9 +10,9 @@ import java.util.Locale
  * Un dossier de visite : les photos (nommées par leur numéro) + le fichier d'état.
  *
  * Règles du mode figé (règles du service) :
- * - ajouter = plus grand numéro jamais utilisé + 1 ;
+ * - ajouter = plus grand numéro présent dans le dossier + 1 ;
  * - remplacer = même numéro ;
- * - supprimer = le numéro devient un trou, jamais réattribué ;
+ * - supprimer = le numéro devient un trou (seul le dernier numéro peut être redonné) ;
  * - pas de changement de numéro (réservé au mode édition).
  *
  * Les photos retirées ou remplacées vont dans le sous-dossier caché [VisitState.TRASH_DIR],
@@ -41,13 +41,17 @@ class VisitFolder(val dir: File) {
 
     fun fileOf(id: String): File? = photoFiles().firstOrNull { it.nameWithoutExtension == id }
 
-    /** Numéro que recevra la prochaine photo ajoutée. */
-    fun nextNumber(): Int = maxOf(state().maxEverUsed, maxNumber(ids())) + 1
+    /**
+     * Numéro que recevra la prochaine photo ajoutée : plus grand numéro présent dans le dossier + 1
+     * (règle fixée par Ced le 14/12 : 1 à 7 présentes, la 8 supprimée → la suivante est la 8 ;
+     * un trou au milieu, lui, n'est jamais rebouché).
+     */
+    fun nextNumber(): Int = maxNumber(ids()) + 1
 
-    /** Numéros absents entre 1 et le plus grand utilisé (supprimés ou déjà manquants dans le rapport). */
+    /** Numéros absents entre 1 et le plus grand présent (supprimés ou déjà manquants dans le rapport). */
     fun gaps(): List<Int> {
         val present = ids().mapNotNull { numberOf(it) }.toSet()
-        val top = maxOf(state().maxEverUsed, present.maxOrNull() ?: 0)
+        val top = present.maxOrNull() ?: 0
         return (1..top).filter { it !in present }
     }
 

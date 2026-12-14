@@ -120,9 +120,12 @@ class VisitTest {
         v.delete("3")
         assertEquals("6", v.addTag(60))
         assertEquals(listOf("1", "2", "4", "5", "6"), v.ids())
-        // Supprimer la plus grande puis ajouter : le numéro n'est jamais réutilisé
+        // Supprimer la plus grande puis ajouter : le suivant du plus grand présent (règle du 14/12)
         v.delete("6")
-        assertEquals("7", v.addTag(70))
+        assertEquals("6", v.addTag(70))
+        // Un trou au milieu n'est jamais rebouché
+        assertEquals(listOf(3), v.gaps())
+        assertEquals("7", v.addTag(71))
     }
 
     @Test
@@ -157,8 +160,11 @@ class VisitTest {
         v.setMode(Mode.FIXED)
         assertEquals(listOf("1", "9"), v.ids())
         assertEquals(10, v.nextNumber())
+        v.setMode(Mode.EDIT)
+        v.renumber("9", "2")
+        assertEquals(3, v.nextNumber())
         // L'empreinte suit l'image, pas le nom : la photo renumérotée garde sa date d'origine
-        val f = v.fileOf("9")!!
+        val f = v.fileOf("2")!!
         assertTrue(v.state().findImported(f.length(), VisitState.crcOf(f)) != null)
     }
 

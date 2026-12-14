@@ -90,7 +90,7 @@ fun VisitPhotoDialog(
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Supprimer la photo $id ?") },
-            text = { Text("Le numéro $id ne sera pas réutilisé. Tu pourras rétablir la photo depuis le bandeau.") },
+            text = { Text("Les autres photos gardent leur numéro. Tu pourras rétablir la photo depuis le bandeau.") },
             confirmButton = { TextButton(onClick = onDelete) { Text("Supprimer", color = Color(0xFFD32F2F)) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
         )
