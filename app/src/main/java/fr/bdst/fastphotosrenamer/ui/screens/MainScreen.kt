@@ -122,6 +122,7 @@ fun MainScreen(
     val folderInfo by visitViewModel.folderInfo.collectAsStateWithLifecycle()
     val visitUi by visitViewModel.ui.collectAsStateWithLifecycle()
     var visitPhotoId by remember { mutableStateOf<String?>(null) }
+    var visitPhoto by remember { mutableStateOf<PhotoModel?>(null) } // photo touchée (pour Renommer)
     var siteDialogThenCamera by remember { mutableStateOf<Boolean?>(null) } // null = fermé
     var showRestoreDialog by remember { mutableStateOf(false) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -214,11 +215,17 @@ fun MainScreen(
         else siteDialogThenCamera = true
     }
 
-    /** Toucher une photo : renommage en EDIT ; en VS, seulement remplacer ou supprimer. */
+    /**
+     * Toucher une photo : dans un dossier de site, fenêtre « Photo N » (Remplacer / Supprimer,
+     * + Renommer en EDIT) ; hors dossier de site, renommage direct en EDIT.
+     */
     val onPhotoTap: (PhotoModel) -> Unit = { photo ->
         when {
+            visitViewModel.isSiteFolder(viewModel.currentFolder.value) -> {
+                visitPhoto = photo
+                visitPhotoId = photo.file.nameWithoutExtension
+            }
             editMode -> viewModel.selectPhoto(photo)
-            visitViewModel.isSiteFolder(viewModel.currentFolder.value) -> visitPhotoId = photo.file.nameWithoutExtension
             else -> Toast.makeText(context, "Mode VS : renommage désactivé (case « Mode édition » du menu)", Toast.LENGTH_SHORT).show()
         }
     }
@@ -287,8 +294,8 @@ fun MainScreen(
                 viewModel.clearSelectedPhoto()
             },
             onRename = { photo, ctx ->
-                if (!editMode) {
-                    // Mode VS : pas de renommage, seulement remplacer ou supprimer
+                if (!editMode || visitViewModel.isSiteFolder(viewModel.currentFolder.value)) {
+                    // Dossier de site (ou mode VS) : fenêtre « Photo N »
                     onPhotoTap(photo)
                     return@PhotoFullscreenScreen
                 }
@@ -554,7 +561,18 @@ fun MainScreen(
                 viewModel.setFullscreenMode(false)
                 visitViewModel.delete(context, viewModel.currentFolder.value, id, reloadVisit)
             },
-            onDismiss = { visitPhotoId = null }
+            onDismiss = { visitPhotoId = null },
+            onRename = if (!editMode) null else ({
+                visitPhotoId = null
+                visitPhoto?.let { photo ->
+                    if (viewModel.fullscreenMode.value) {
+                        // Revenir au plein écran après le renommage
+                        viewModel.setWasInFullscreenMode(true)
+                        viewModel.setFullscreenMode(false)
+                    }
+                    viewModel.selectPhoto(photo)
+                }
+            })
         )
     }
 

@@ -12,7 +12,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -76,22 +86,27 @@ fun VisitBanner(editMode: Boolean, info: FolderInfo?, onRestoreClick: () -> Unit
     }
 }
 
-/** Actions sur une photo en mode VS : remplacer ou supprimer, jamais renommer. */
+/**
+ * Fenêtre d'une photo (toucher une vignette) : « Photo N », Remplacer (Photo / Galerie),
+ * Renommer (mode édition seulement) et Supprimer. Le numéro ne change pas en remplaçant.
+ */
 @Composable
 fun VisitPhotoDialog(
     id: String,
     onReplaceCamera: () -> Unit,
     onReplaceGallery: () -> Unit,
     onDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRename: (() -> Unit)? = null
 ) {
+    val danger = Color(0xFFD32F2F)
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Supprimer la photo $id ?") },
-            text = { Text("Les autres photos gardent leur numéro. Tu pourras rétablir la photo depuis le bandeau.") },
-            confirmButton = { TextButton(onClick = onDelete) { Text("Supprimer", color = Color(0xFFD32F2F)) } },
+            text = { Text("Rétablissable depuis le bandeau.") },
+            confirmButton = { TextButton(onClick = onDelete) { Text("Supprimer", color = danger) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
         )
         return
@@ -100,11 +115,37 @@ fun VisitPhotoDialog(
         onDismissRequest = onDismiss,
         title = { Text("Photo $id") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Mode VS : le numéro ne change pas.", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onReplaceCamera) { Text("Remplacer par une nouvelle photo") }
-                TextButton(onClick = onReplaceGallery) { Text("Remplacer par une image de la galerie") }
-                TextButton(onClick = { confirmDelete = true }) { Text("Supprimer", color = Color(0xFFD32F2F)) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Remplacer", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onReplaceCamera, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Photo")
+                    }
+                    OutlinedButton(onClick = onReplaceGallery, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Galerie")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (onRename != null) {
+                    OutlinedButton(onClick = onRename, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Renommer")
+                    }
+                }
+                Button(
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = danger, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Supprimer")
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } }
